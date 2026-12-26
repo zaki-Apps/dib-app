@@ -90,6 +90,12 @@ header img{box-shadow:0 3px 8px rgba(0,0,0,.35)}
 .alert.late{border-inline-start-color:var(--red)}.alert.today{border-inline-start-color:var(--gold)}
 .sheet{animation:up .22s ease-out;box-shadow:0 -10px 30px rgba(0,0,0,.25)}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.att{display:flex;gap:6px;align-items:center;margin-top:6px}
+.att .an{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.att .btn{flex:0 0 auto;padding:6px 12px;box-shadow:0 2px 0 var(--line)}
+.vbox{background:var(--bg);border-radius:18px;padding:14px;width:min(92vw,600px);max-height:90vh;overflow:auto}
+.vbox img{width:100%;max-height:65vh;object-fit:contain;border-radius:10px;background:var(--card)}
+.vbox a.btn{text-decoration:none;text-align:center}
 input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
 </style>
 </head>
@@ -116,6 +122,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-of
 </div>
 <button class="fab" id="fab" aria-label="إضافة">+</button>
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div class="modal" id="viewer" style="z-index:20;align-items:center"></div>
 
 <script>
 const ICONS={
@@ -132,6 +139,8 @@ cases:{name:'القضايا',fields:[{k:'plaintiff',l:'اسم الشاكي',req:
 agenda:{name:'أجندة القضايا',fields:[{k:'date',l:'تاريخ الجلسة',type:'date',req:1},{k:'order',l:'الرقم (من 1 إلى 10)',type:'order'},{k:'name',l:'الاسم',req:1},{k:'subject',l:'الموضوع / العنوان',area:1}],
   title:r=>r.name||caseName(r.caseId)||'جلسة',sub:r=>r.subject||r.notes||''}};
 const KEYS=Object.keys(SECS);
+SECS.files.att='ادراج الملف';SECS.powers.att='صورة التوكيل';SECS.powers.img=1;SECS.cases.att='ملف القضية';
+let onCancel=null;
 let data={files:[],powers:[],cases:[],agenda:[]},deleted={},sha=null,cur=null;
 let cfg={};try{cfg=JSON.parse(localStorage.getItem('dib_cfg')||'{}')}catch(e){}
 const $=id=>document.getElementById(id);
@@ -184,6 +193,52 @@ async function ghPut(){
   if(!r.ok)throw new Error('http'+r.status);
   sha=(await r.json()).content.sha;return'ok';
 }
+/* ---------- attachments (stored as files in the data repo) ---------- */
+const apiPath=p=>'https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+'/contents/'+p.split('/').map(encodeURIComponent).join('/');
+function scaleImg(file){
+  return new Promise(res=>{
+    if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size<400*1024)return res(file);
+    const img=new Image(),u=URL.createObjectURL(file);
+    img.onload=()=>{const k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res(b||file),'image/jpeg',.85)};
+    img.onerror=()=>{URL.revokeObjectURL(u);res(file)};img.src=u;
+  });
+}
+async function ghUpload(file){
+  const b=await scaleImg(file);let name=file.name||'file';
+  if(b!==file)name=name.replace(/\.[^.]+$/,'')+'.jpg';
+  if(b.size>25*1024*1024)throw new Error('big');
+  const buf=new Uint8Array(await b.arrayBuffer());let s='';
+  for(let i=0;i<buf.length;i+=0x8000)s+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));
+  const ext=(name.match(/\.([A-Za-z0-9]{1,8})$/)||[])[1]||'bin';
+  const path='files/'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)+'.'+ext;
+  const r=await fetch(apiPath(path),{method:'PUT',headers:{...hdr(),'Content-Type':'application/json'},body:JSON.stringify({message:'add file',content:btoa(s)})});
+  if(!r.ok)throw new Error('http'+r.status);
+  return{name,path,type:b.type||file.type||'',size:b.size};
+}
+async function ghDelete(path){
+  try{
+    const g=await fetch(apiPath(path)+'?t='+Date.now(),{headers:hdr(),cache:'no-store'});
+    if(!g.ok)return;const j=await g.json();
+    await fetch(apiPath(path),{method:'DELETE',headers:{...hdr(),'Content-Type':'application/json'},body:JSON.stringify({message:'remove file',sha:j.sha})});
+  }catch(e){}
+}
+const blobCache={};
+async function getBlob(a){
+  if(blobCache[a.path])return blobCache[a.path];
+  const r=await fetch(apiPath(a.path),{headers:{...hdr(),Accept:'application/vnd.github.raw+json'},cache:'no-store'});
+  if(!r.ok)throw new Error('http'+r.status);
+  const b=new Blob([await r.blob()],{type:a.type||'application/octet-stream'});
+  return blobCache[a.path]=URL.createObjectURL(b);
+}
+async function openAtt(a){
+  const v=$('viewer');v.classList.add('on');v.innerHTML='<div class="vbox"><div class="msg">جارٍ التحميل…</div></div>';
+  try{
+    const url=await getBlob(a),img=/^image\//.test(a.type||'');
+    v.innerHTML='<div class="vbox">'+(img?'<img src="'+url+'" alt="">':'<div class="msg">'+esc(a.name)+'</div>')+
+      '<div class="row"><a class="btn p" href="'+url+'" download="'+esc(a.name)+'">تنزيل</a>'+(img?'':'<a class="btn" href="'+url+'" target="_blank" rel="noopener">فتح</a>')+'<button class="btn" id="vclose">إغلاق</button></div></div>';
+  }catch(e){v.innerHTML='<div class="vbox"><div class="msg" style="color:var(--red)">تعذر التحميل، تأكد من الإنترنت</div><div class="row"><button class="btn" id="vclose">إغلاق</button></div></div>'}
+  $('vclose').onclick=()=>v.classList.remove('on');
+}
 let busy=false,again=false,timer=null;
 function setStatus(t){$('sync').textContent=t}
 async function sync(){
@@ -214,6 +269,7 @@ function saveRec(sec,rec){
   delete deleted[rec.id];queueSync();refresh();
 }
 function removeRec(sec,id){
+  const old=data[sec].find(x=>x.id===id);(old&&old.attachments||[]).forEach(a=>ghDelete(a.path));
   data[sec]=data[sec].filter(x=>x.id!==id);deleted[id]=Date.now();queueSync();refresh();
 }
 
@@ -251,7 +307,7 @@ function render(){
     let last=null;
     if(q)rows=rows.filter(r=>JSON.stringify(Object.values(r)).toLowerCase().includes(q));
     $('list').innerHTML=rows.length?rows.map(r=>{let h='';if(cur==='agenda'&&r.date!==last){last=r.date;h='<div class="dh">'+esc(dayLabel(r.date))+'</div>'}
-      return h+'<div class="item'+(r.done?' done':'')+'" data-id="'+esc(r.id)+'"><div class="n">'+(cur==='agenda'?(r.done?'✓':esc(r.order||'•')):esc(r.serial||''))+'</div><div><div class="t">'+esc(SECS[cur].title(r))+'</div><div class="s">'+esc(SECS[cur].sub(r))+'</div></div></div>'}).join(''):'<div class="empty">لا توجد سجلات. اضغط + للإضافة</div>';
+      return h+'<div class="item'+(r.done?' done':'')+'" data-id="'+esc(r.id)+'"><div class="n">'+(cur==='agenda'?(r.done?'✓':esc(r.order||'•')):esc(r.serial||''))+'</div><div><div class="t">'+esc(SECS[cur].title(r))+'</div><div class="s">'+esc(SECS[cur].sub(r)+((r.attachments||[]).length?'\n📎 '+r.attachments.length+' مرفق':''))+'</div></div></div>'}).join(''):'<div class="empty">لا توجد سجلات. اضغط + للإضافة</div>';
     document.querySelectorAll('.item').forEach(e=>e.onclick=()=>openForm(data[cur].find(x=>x.id===e.dataset.id)));
   }
 }
@@ -262,6 +318,8 @@ $('fab').onclick=()=>openForm(null);
 /* ---------- record form ---------- */
 function openForm(rec){
   const S=SECS[cur],isNew=!rec;rec=rec||{};
+  const recId=rec.id||('i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5));
+  const atts=[...(rec.attachments||[])],added=[],removed=[];
   let h='<h2>'+(isNew?'إضافة — ':'تعديل — ')+S.name+'</h2>';
   if(cur!=='agenda'){const sn=isNew?(Math.max(0,...data[cur].map(x=>x.serial||0))+1):rec.serial;h+='<label>المسلسل</label><input id="f_serial" type="number" value="'+esc(sn)+'">'}
   for(const f of S.fields){
@@ -272,24 +330,46 @@ function openForm(rec){
     else h+='<input id="f_'+f.k+'" type="'+(f.type||'text')+'" value="'+esc(rec[f.k]||(f.k==='date'&&isNew?todayStr():''))+'">';
   }
   if(cur==='agenda')h+='<label style="display:flex;gap:8px;align-items:center"><input id="f_done" type="checkbox" style="width:auto"'+(rec.done?' checked':'')+'> تمت الجلسة</label>';
+  if(S.att)h+='<label>'+S.att+'</label><div id="attbox"></div><input id="attin" type="file" multiple '+(S.img?'accept="image/*"':'')+' style="display:none"><button class="btn" id="attadd" type="button" style="width:100%;margin-top:8px">＋ '+S.att+'</button><div class="msg" id="attmsg"></div>';
   h+='<div class="row"><button class="btn p" id="ok">حفظ</button><button class="btn" id="no">إلغاء</button>'+(isNew?'':'<button class="btn d" id="del">حذف</button>')+'</div>';
   $('sheet').innerHTML=h;$('modal').classList.add('on');
-  $('no').onclick=closeForm;
+  onCancel=()=>added.forEach(a=>ghDelete(a.path));
+  $('no').onclick=cancelForm;
+  if(S.att){
+    const drawAtts=()=>{const b=$('attbox');
+      b.innerHTML=atts.map((a,i)=>'<div class="att"><span class="an">'+esc(a.name)+'</span><button class="btn" data-v="'+i+'" type="button">عرض</button><button class="btn d" data-x="'+i+'" type="button">✕</button></div>').join('');
+      b.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>openAtt(atts[x.dataset.v]));
+      b.querySelectorAll('[data-x]').forEach(x=>x.onclick=()=>{const i=+x.dataset.x,a=atts[i];atts.splice(i,1);const ai=added.indexOf(a);if(ai>=0){added.splice(ai,1);ghDelete(a.path)}else removed.push(a.path);drawAtts()});
+    };
+    drawAtts();
+    $('attadd').onclick=()=>$('attin').click();
+    $('attin').onchange=async()=>{
+      if(!configured()){$('attmsg').textContent='اربط GitHub من ⚙ أولًا';$('attin').value='';return}
+      for(const f of [...$('attin').files]){
+        $('attmsg').textContent='جارٍ رفع '+f.name+'…';
+        try{const a=await ghUpload(f);atts.push(a);added.push(a);drawAtts()}
+        catch(e){$('attmsg').textContent=e.message==='big'?'الملف أكبر من 25 ميجا':'تعذر الرفع، تأكد من الإنترنت والمفتاح';$('attin').value='';return}
+      }
+      $('attmsg').textContent='';$('attin').value='';
+    };
+  }
   if(!isNew)$('del').onclick=()=>{if($('del').dataset.s){removeRec(cur,rec.id);closeForm()}else{$('del').dataset.s=1;$('del').textContent='تأكيد الحذف؟'}};
   $('ok').onclick=()=>{
     const o={...rec};
     for(const f of S.fields){o[f.k]=$('f_'+f.k).value.trim();if(f.req&&!o[f.k]){$('f_'+f.k).focus();return}}
     if(cur!=='agenda')o.serial=Number($('f_serial').value)||0;else o.done=$('f_done').checked;
-    if(!o.id)o.id='i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+    o.id=recId;if(S.att)o.attachments=atts;
     o.updated=Date.now();
-    closeForm();saveRec(cur,o);
+    closeForm();saveRec(cur,o);removed.forEach(p=>ghDelete(p));
   };
 }
-function closeForm(){$('modal').classList.remove('on');$('sheet').innerHTML=''}
-$('modal').onclick=e=>{if(e.target===$('modal'))closeForm()};
+function closeForm(){onCancel=null;$('modal').classList.remove('on');$('sheet').innerHTML=''}
+function cancelForm(){if(onCancel)onCancel();closeForm()}
+$('modal').onclick=e=>{if(e.target===$('modal'))cancelForm()};
 
 /* ---------- settings ---------- */
 $('gear').onclick=()=>{
+  onCancel=null;
   $('sheet').innerHTML='<h2>ربط GitHub</h2>'+
   '<div class="help">1) أنشئ مستودعًا <b>خاصًا (Private)</b> على GitHub.<br>2) من Settings ← Developer settings ← Fine-grained tokens أنشئ مفتاحًا لهذا المستودع فقط، بصلاحية <b>Contents: Read and write</b>.<br>3) اكتب البيانات هنا مرة واحدة.</div>'+
   '<label>اسم حساب GitHub</label><input id="c_owner" dir="ltr" autocapitalize="off" value="'+esc(cfg.owner||'')+'">'+
