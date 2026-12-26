@@ -96,6 +96,16 @@ header img{box-shadow:0 3px 8px rgba(0,0,0,.35)}
 .vbox{background:var(--bg);border-radius:18px;padding:14px;width:min(92vw,600px);max-height:90vh;overflow:auto}
 .vbox img{width:100%;max-height:65vh;object-fit:contain;border-radius:10px;background:var(--card)}
 .vbox a.btn{text-decoration:none;text-align:center}
+.dtl{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 12px;box-shadow:0 6px 14px -8px rgba(31,58,95,.3)}
+.dr{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed var(--line)}
+.dr:last-child{border-bottom:0}
+.dr span{color:var(--mut);font-size:13px;flex:none}
+.dr b{text-align:end;white-space:pre-wrap;word-break:break-word}
+.datt{margin-top:10px}
+.datt img{width:100%;border-radius:12px;display:block;box-shadow:0 8px 16px -8px rgba(0,0,0,.4);cursor:zoom-in;background:var(--card)}
+.datt:has(.fileicon){display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.datt .fileicon{font-size:24px}.datt .an{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.datt .btn{flex:0 0 auto;padding:6px 14px}
 input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
 </style>
 </head>
@@ -113,6 +123,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-of
     <div class="alerts" id="alerts"></div>
     <div class="grid" id="tiles"></div>
     <div class="note">بياناتك محفوظة في مستودعك الخاص على GitHub</div>
+    <div class="note" id="stor"></div>
   </div>
   <div id="sec" style="display:none">
     <div class="alerts" id="alerts2"></div>
@@ -140,7 +151,7 @@ agenda:{name:'أجندة القضايا',fields:[{k:'date',l:'تاريخ الج�
   title:r=>r.name||caseName(r.caseId)||'جلسة',sub:r=>r.subject||r.notes||''}};
 const KEYS=Object.keys(SECS);
 SECS.files.att='ادراج الملف';SECS.powers.att='صورة التوكيل';SECS.powers.img=1;SECS.cases.att='ملف القضية';
-let onCancel=null;
+let onCancel=null,afterCancel=null;
 let data={files:[],powers:[],cases:[],agenda:[]},deleted={},sha=null,cur=null;
 let cfg={};try{cfg=JSON.parse(localStorage.getItem('dib_cfg')||'{}')}catch(e){}
 const $=id=>document.getElementById(id);
@@ -296,6 +307,9 @@ function render(){
   if(!cur){
     $('home').style.display='';$('sec').style.display='none';$('fab').style.display='none';$('back').style.display='none';$('logo').style.display='';$('title').textContent='محمد الديب';
     const n=renderAlerts();
+    {let bytes=0,cnt=0;for(const s of KEYS)for(const r of data[s])for(const a of (r.attachments||[])){bytes+=a.size||0;cnt++}
+     const mb=bytes/1048576;$('stor').style.color=mb>800?'var(--red)':'';
+     $('stor').textContent=cnt?'المرفقات: '+cnt+' ملف — '+(mb<1?'أقل من 1':mb.toFixed(mb<10?1:0))+' ميجا من حوالي 1000 ميجا موصى بها'+(mb>800?' ⚠ اقتربت من الحد':''):''}
     $('tiles').innerHTML=KEYS.map(k=>'<button class="tile" data-k="'+k+'">'+ICONS[k]+'<span>'+SECS[k].name+'</span><small>'+data[k].length+' سجل</small>'+(k==='agenda'&&n?'<i class="badge">'+n+'</i>':'')+'</button>').join('');
     document.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{cur=b.dataset.k;$('q').value='';render()});
   }else{
@@ -308,12 +322,44 @@ function render(){
     if(q)rows=rows.filter(r=>JSON.stringify(Object.values(r)).toLowerCase().includes(q));
     $('list').innerHTML=rows.length?rows.map(r=>{let h='';if(cur==='agenda'&&r.date!==last){last=r.date;h='<div class="dh">'+esc(dayLabel(r.date))+'</div>'}
       return h+'<div class="item'+(r.done?' done':'')+'" data-id="'+esc(r.id)+'"><div class="n">'+(cur==='agenda'?(r.done?'✓':esc(r.order||'•')):esc(r.serial||''))+'</div><div><div class="t">'+esc(SECS[cur].title(r))+'</div><div class="s">'+esc(SECS[cur].sub(r)+((r.attachments||[]).length?'\n📎 '+r.attachments.length+' مرفق':''))+'</div></div></div>'}).join(''):'<div class="empty">لا توجد سجلات. اضغط + للإضافة</div>';
-    document.querySelectorAll('.item').forEach(e=>e.onclick=()=>openForm(data[cur].find(x=>x.id===e.dataset.id)));
+    document.querySelectorAll('.item').forEach(e=>e.onclick=()=>openDetail(data[cur].find(x=>x.id===e.dataset.id)));
   }
 }
 $('back').onclick=()=>{cur=null;render()};
 $('q').oninput=render;
 $('fab').onclick=()=>openForm(null);
+
+/* ---------- record details ---------- */
+function openDetail(rec){
+  if(!rec)return;
+  const S=SECS[cur],atts=rec.attachments||[];
+  let h='<h2>'+esc(S.title(rec))+'</h2><div class="dtl">';
+  if(cur!=='agenda'&&rec.serial)h+='<div class="dr"><span>المسلسل</span><b>'+esc(rec.serial)+'</b></div>';
+  for(const f of S.fields){
+    let v=rec[f.k];if(f.type==='case')v=caseName(v);
+    if(v)h+='<div class="dr"><span>'+esc(f.l)+'</span><b>'+esc(v)+'</b></div>';
+  }
+  h+='</div>';
+  if(S.att){
+    h+='<label>'+S.att+(atts.length?' ('+atts.length+')':'')+'</label><div id="dAtts">'+(atts.length?'':'<div class="msg" style="color:var(--mut)">لا توجد مرفقات</div>')+'</div>';
+  }
+  h+='<div class="row"><button class="btn" id="dBack">رجوع</button><button class="btn p" id="dEdit">تعديل</button></div>';
+  onCancel=null;afterCancel=null;
+  $('sheet').innerHTML=h;$('modal').classList.add('on');
+  $('dBack').onclick=closeForm;
+  $('dEdit').onclick=()=>openForm(rec);
+  const box=$('dAtts');
+  atts.forEach(a=>{
+    const el=document.createElement('div');el.className='datt';box.appendChild(el);
+    if(/^image\//.test(a.type||'')){
+      el.innerHTML='<div class="msg">جارٍ تحميل الصورة…</div>';
+      getBlob(a).then(u=>{el.innerHTML='<img src="'+u+'" alt="">';el.firstChild.onclick=()=>openAtt(a)}).catch(()=>{el.innerHTML='<div class="msg" style="color:var(--red)">تعذر تحميل '+esc(a.name)+'</div>'});
+    }else{
+      el.innerHTML='<div class="fileicon">📄</div><span class="an">'+esc(a.name)+'</span><button class="btn" type="button">فتح</button>';
+      el.querySelector('button').onclick=()=>openAtt(a);
+    }
+  });
+}
 
 /* ---------- record form ---------- */
 function openForm(rec){
@@ -334,6 +380,7 @@ function openForm(rec){
   h+='<div class="row"><button class="btn p" id="ok">حفظ</button><button class="btn" id="no">إلغاء</button>'+(isNew?'':'<button class="btn d" id="del">حذف</button>')+'</div>';
   $('sheet').innerHTML=h;$('modal').classList.add('on');
   onCancel=()=>added.forEach(a=>ghDelete(a.path));
+  afterCancel=isNew?null:()=>{const r=data[cur].find(x=>x.id===recId);if(r)openDetail(r)};
   $('no').onclick=cancelForm;
   if(S.att){
     const drawAtts=()=>{const b=$('attbox');
@@ -361,10 +408,11 @@ function openForm(rec){
     o.id=recId;if(S.att)o.attachments=atts;
     o.updated=Date.now();
     closeForm();saveRec(cur,o);removed.forEach(p=>ghDelete(p));
+    if(!isNew)openDetail(o);
   };
 }
-function closeForm(){onCancel=null;$('modal').classList.remove('on');$('sheet').innerHTML=''}
-function cancelForm(){if(onCancel)onCancel();closeForm()}
+function closeForm(){onCancel=null;afterCancel=null;$('modal').classList.remove('on');$('sheet').innerHTML=''}
+function cancelForm(){const f=afterCancel;if(onCancel)onCancel();closeForm();if(f)f()}
 $('modal').onclick=e=>{if(e.target===$('modal'))cancelForm()};
 
 /* ---------- settings ---------- */
