@@ -107,6 +107,16 @@ header img{box-shadow:0 3px 8px rgba(0,0,0,.35)}
 .datt .fileicon{font-size:24px}.datt .an{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .datt .btn{flex:0 0 auto;padding:6px 14px}
 input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px}
+
+.gsearch{margin-bottom:14px}
+.gsearch input{font-size:17px;padding:13px 14px;border-radius:14px;border:1px solid var(--gold);box-shadow:0 8px 16px -8px rgba(31,58,95,.4)}
+.chip{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--green);border-radius:12px;padding:10px 12px;font-weight:700}
+.chip button{margin-inline-start:auto;border:0;background:none;color:var(--navy);font-weight:700;cursor:pointer;font-size:14px}
+.pk{display:block;width:100%;text-align:start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:6px;font-size:15px;color:var(--ink);cursor:pointer}
+.pk.new{color:var(--navy);font-weight:700;border-style:dashed}
+.item.mini{margin-bottom:8px;box-shadow:none;padding:9px 11px}
+.item .n{padding:0 8px;white-space:nowrap}
+.item .t,.item .s{min-width:0;word-break:break-word}
 </style>
 </head>
 <body>
@@ -120,10 +130,14 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-of
 <div class="wrap">
   <div id="warn"></div>
   <div id="home">
-    <div class="alerts" id="alerts"></div>
-    <div class="grid" id="tiles"></div>
-    <div class="note">بياناتك محفوظة في مستودعك الخاص على GitHub</div>
-    <div class="note" id="stor"></div>
+    <div class="gsearch"><input id="gq" type="search" placeholder="🔍 ابحث بالاسم الرباعي…" autocomplete="off"></div>
+    <div id="gres" style="display:none"></div>
+    <div id="homebody">
+      <div class="alerts" id="alerts"></div>
+      <div class="grid" id="tiles"></div>
+      <div class="note">بياناتك محفوظة في مستودعك الخاص على GitHub</div>
+      <div class="note" id="stor"></div>
+    </div>
   </div>
   <div id="sec" style="display:none">
     <div class="alerts" id="alerts2"></div>
@@ -141,25 +155,64 @@ files:'<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 
 powers:'<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>',
 cases:'<svg viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg>',
 agenda:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>'};
-const SECS={
-files:{name:'الملفات',fields:[{k:'client',l:'اسم الموكل',req:1},{k:'subject',l:'موضوع القضية',area:1}],title:r=>r.client,sub:r=>r.subject||''},
-powers:{name:'التوكيلات',fields:[{k:'client',l:'اسم الموكل',req:1},{k:'no',l:'رقم التوكيل'},{k:'year',l:'سنة التوثيق',type:'number'},{k:'office',l:'جهة التوثيق'},{k:'fee',l:'حرف'}],
-  title:r=>(r.client||'توكيل')+(r.no?' — رقم '+r.no:''),sub:r=>[r.year&&'سنة '+r.year,r.office&&'التوثيق: '+r.office,r.fee&&'حرف: '+r.fee].filter(Boolean).join(' • ')},
-cases:{name:'القضايا',fields:[{k:'plaintiff',l:'اسم الشاكي',req:1},{k:'accused',l:'اسم المشكو'},{k:'no',l:'رقم القضية'},{k:'roll',l:'الجدول'},{k:'year',l:'السنة',type:'number'},{k:'notes',l:'ملاحظات',area:1}],
-  title:r=>r.plaintiff+(r.accused?' ضد '+r.accused:''),sub:r=>[r.no&&'قضية رقم '+r.no,r.roll&&'جدول '+r.roll,r.year&&'سنة '+r.year].filter(Boolean).join(' • ')+(r.notes?'\n'+r.notes:'')},
-agenda:{name:'أجندة القضايا',fields:[{k:'date',l:'تاريخ الجلسة',type:'date',req:1},{k:'order',l:'الرقم (من 1 إلى 10)',type:'order'},{k:'name',l:'الاسم',req:1},{k:'subject',l:'الموضوع / العنوان',area:1}],
-  title:r=>r.name||caseName(r.caseId)||'جلسة',sub:r=>r.subject||r.notes||''}};
-const KEYS=Object.keys(SECS);
-SECS.files.att='ادراج الملف';SECS.powers.att='صورة التوكيل';SECS.powers.img=1;SECS.cases.att='ملف القضية';
-let onCancel=null,afterCancel=null;
+const TYPES=['جنح','إداري','شرعي','مدني'];
+const KEYS=['files','powers','cases','agenda'];
 let data={files:[],powers:[],cases:[],agenda:[]},deleted={},sha=null,cur=null;
+let onCancel=null,afterCancel=null;
 let cfg={};try{cfg=JSON.parse(localStorage.getItem('dib_cfg')||'{}')}catch(e){}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const todayStr=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function dayLabel(d){const t=todayStr(),tm=todayStr(new Date(Date.now()+864e5));return d?(d===t?'اليوم — '+d:d===tm?'بكرة — '+d:d):'بدون تاريخ'}
-function caseName(id){const c=data.cases.find(x=>x.id===id);return c?SECS.cases.title(c):''}
+const norm=s=>String(s||'').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/\s+/g,' ').trim();
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36)};
+const newId=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const configured=()=>cfg.owner&&cfg.repo&&cfg.token;
+const cname=id=>{const f=data.files.find(x=>x.id===id);return f?f.name:''};
+const cnt=(sec,id)=>data[sec].filter(x=>x.clientId===id).length;
+const attLine=r=>(r.attachments||[]).length?'\n📎 '+r.attachments.length+' مرفق':'';
+
+const SECS={
+files:{name:'الملفات',att:'ادراج الملف',
+  fields:[{k:'name',l:'الاسم الرباعي',req:1},{k:'subject',l:'موضوع القضية / ملاحظات',area:1}],
+  title:r=>r.name||'',badge:r=>(r.name||'?').trim().charAt(0),
+  sub:r=>[cnt('powers',r.id)&&cnt('powers',r.id)+' توكيل',cnt('cases',r.id)&&cnt('cases',r.id)+' قضية'].filter(Boolean).join(' • ')+(r.subject?'\n'+r.subject:'')},
+powers:{name:'التوكيلات',att:'صورة التوكيل',img:1,
+  fields:[{k:'clientId',l:'اسم الموكل',type:'client',req:1},{k:'no',l:'رقم التوكيل'},{k:'year',l:'سنة التوثيق',type:'number'},{k:'office',l:'جهة التوثيق'},{k:'fee',l:'حرف'}],
+  title:r=>(cname(r.clientId)||r.client||'—')+(r.no?' — توكيل رقم '+r.no:''),badge:r=>'📜',
+  sub:r=>[r.year&&'سنة '+r.year,r.office&&'التوثيق: '+r.office,r.fee&&'حرف: '+r.fee].filter(Boolean).join(' • ')},
+cases:{name:'القضايا',att:'ملف القضية',
+  fields:[{k:'type',l:'الجدول',type:'select',opts:TYPES,req:1},{k:'caseNo',l:'رقم القضية'},{k:'year',l:'السنة',type:'number'},{k:'sessionDate',l:'تاريخ الجلسة',type:'date'},{k:'reportNo',l:'رقم المحضر'},{k:'verdict',l:'الحكم'},{k:'registryNo',l:'رقم الحصر'},{k:'clientId',l:'اسم الموكل',type:'client',req:1},{k:'opponent',l:'اسم الخصم'},{k:'notes',l:'ملاحظات',area:1}],
+  title:r=>(cname(r.clientId)||r.plaintiff||'—')+(r.opponent?' ضد '+r.opponent:''),badge:r=>r.type||'⚖',
+  sub:r=>[r.type&&'جدول '+r.type,r.caseNo&&'قضية رقم '+r.caseNo,r.year&&'سنة '+r.year,r.sessionDate&&'جلسة '+r.sessionDate,r.registryNo&&'حصر '+r.registryNo].filter(Boolean).join(' • ')},
+agenda:{name:'أجندة القضايا',
+  fields:[{k:'date',l:'تاريخ الجلسة',type:'date',req:1},{k:'order',l:'الرقم (من 1 إلى 10)',type:'order'},{k:'name',l:'الاسم',req:1},{k:'subject',l:'الموضوع / العنوان',area:1}],
+  title:r=>r.name||'جلسة',badge:r=>r.order||'•',sub:r=>r.subject||r.notes||''}};
+
+/* sessions = case session dates (automatic) + manual agenda entries */
+function sessions(){
+  const out=[];
+  for(const c of data.cases)if(c.sessionDate)out.push({date:c.sessionDate,sec:'cases',rec:c,title:SECS.cases.title(c),sub:[c.type&&'جدول '+c.type,c.caseNo&&'قضية رقم '+c.caseNo,c.reportNo&&'محضر '+c.reportNo].filter(Boolean).join(' • '),done:!!c.verdict,badge:'⚖',order:50});
+  for(const a of data.agenda)if(a.date)out.push({date:a.date,sec:'agenda',rec:a,title:SECS.agenda.title(a),sub:a.subject||a.notes||'',done:!!a.done,badge:a.order||'•',order:Number(a.order)||99});
+  return out;
+}
+
+/* link legacy records (text names) to file records by name */
+function migrate(){
+  let ch=false;const now=Date.now();
+  for(const f of data.files)if(!f.name&&f.client){f.name=f.client;f.updated=now;ch=true}
+  const by=new Map(data.files.map(f=>[norm(f.name),f]));
+  const ensure=nm=>{nm=String(nm||'').trim().replace(/\s+/g,' ');if(!nm)return '';const k=norm(nm);let f=by.get(k);if(!f){f={id:'m'+hash(k),name:nm,updated:now};data.files.push(f);by.set(k,f);ch=true}return f.id};
+  for(const p of data.powers)if(!p.clientId&&p.client){p.clientId=ensure(p.client);p.updated=now;ch=true}
+  for(const c of data.cases)if(!c.clientId&&c.plaintiff){
+    c.clientId=ensure(c.plaintiff);if(!c.opponent&&c.accused)c.opponent=c.accused;
+    if(!c.caseNo&&c.no)c.caseNo=c.no;
+    const old=[c.roll&&'جدول: '+c.roll].filter(Boolean).join(' / ');
+    if(old&&!(c.notes||'').includes(old))c.notes=(c.notes?c.notes+'\n':'')+old;
+    c.updated=now;ch=true;
+  }
+  return ch;
+}
 
 /* ---------- local cache ---------- */
 function cacheSave(dirty){try{localStorage.setItem('dib_data',JSON.stringify({data,deleted,sha,dirty}))}catch(e){}}
@@ -259,7 +312,7 @@ async function sync(){
   try{
     for(let i=0;i<3;i++){
       const g=await ghGet();
-      if(g.missing)sha=null;else{sha=g.sha;merge(g.json)}
+      if(g.missing)sha=null;else{sha=g.sha;merge(g.json);migrate()}
       const res=await ghPut();
       if(res==='ok'){cacheSave(false);setStatus('✓ محفوظ');break}
       if(i===2)throw new Error('conflict');
@@ -287,68 +340,67 @@ function removeRec(sec,id){
 /* ---------- alerts ---------- */
 function alertsList(){
   const t=todayStr(),tm=todayStr(new Date(Date.now()+864e5));
-  const a=data.agenda.filter(x=>!x.done&&x.date);
+  const a=sessions().filter(x=>!x.done);
   return{late:a.filter(x=>x.date<t),today:a.filter(x=>x.date===t),soon:a.filter(x=>x.date===tm)};
 }
-function line(x){return '<div class="l">'+(x.order?esc(x.order)+' - ':'')+esc(SECS.agenda.title(x))+(x.subject?' — '+esc(x.subject):'')+(x.date<todayStr()?' ('+esc(x.date)+')':'')+'</div>'}
-function renderAlerts(el){el=el||$('alerts');
-  const a=alertsList();let h='';
-  if(a.late.length)h+='<div class="alert late"><b>⚠ جلسات فائتة لم تُنجز ('+a.late.length+')</b>'+a.late.map(line).join('')+'</div>';
+const line=x=>'<div class="l">'+esc(x.title)+(x.sub?' — '+esc(x.sub):'')+(x.date<todayStr()?' ('+esc(x.date)+')':'')+'</div>';
+function renderAlerts(el){
+  el=el||$('alerts');const a=alertsList();let h='';
+  if(a.late.length)h+='<div class="alert late"><b>⚠ جلسات فائتة بدون حكم ('+a.late.length+')</b>'+a.late.map(line).join('')+'</div>';
   if(a.today.length)h+='<div class="alert today"><b>🔔 جلسات اليوم ('+a.today.length+')</b>'+a.today.map(line).join('')+'</div>';
-  if(a.soon.length)h+='<div class="alert soon"><b>⏰ جلسات بكرة ('+a.soon.length+')</b>'+a.soon.map(line).join('')+'</div>';
+  if(a.soon.length)h+='<div class="alert soon"><b>⏰ تنبيه: جلسات بكرة ('+a.soon.length+')</b>'+a.soon.map(line).join('')+'</div>';
   el.innerHTML=h;
   return a.late.length+a.today.length+a.soon.length;
 }
 
 /* ---------- views ---------- */
 function refresh(){render()}
+function listRows(sec){
+  if(sec==='agenda')return sessions();
+  return data[sec].map(r=>({sec,rec:r,title:SECS[sec].title(r),sub:SECS[sec].sub(r)+attLine(r),badge:SECS[sec].badge(r),done:false,date:''}));
+}
 function render(){
   $('warn').innerHTML=configured()?'':'<div class="warn">لم يتم ربط التطبيق بحساب GitHub بعد. اضغط ⚙ واتبع الخطوات. إلى ذلك الحين البيانات تُحفظ على هذا الموبايل فقط.</div>';
   if(!cur){
     $('home').style.display='';$('sec').style.display='none';$('fab').style.display='none';$('back').style.display='none';$('logo').style.display='';$('title').textContent='محمد الديب';
+    const gq=$('gq').value.trim();
+    $('homebody').style.display=gq?'none':'';$('gres').style.display=gq?'':'none';
+    if(gq){renderSearch(gq);return}
     const n=renderAlerts();
-    {let bytes=0,cnt=0;for(const s of KEYS)for(const r of data[s])for(const a of (r.attachments||[])){bytes+=a.size||0;cnt++}
+    {let bytes=0,c2=0;for(const s of KEYS)for(const r of data[s])for(const a of (r.attachments||[])){bytes+=a.size||0;c2++}
      const mb=bytes/1048576;$('stor').style.color=mb>800?'var(--red)':'';
-     $('stor').textContent=cnt?'المرفقات: '+cnt+' ملف — '+(mb<1?'أقل من 1':mb.toFixed(mb<10?1:0))+' ميجا من حوالي 1000 ميجا موصى بها'+(mb>800?' ⚠ اقتربت من الحد':''):''}
-    $('tiles').innerHTML=KEYS.map(k=>'<button class="tile" data-k="'+k+'">'+ICONS[k]+'<span>'+SECS[k].name+'</span><small>'+data[k].length+' سجل</small>'+(k==='agenda'&&n?'<i class="badge">'+n+'</i>':'')+'</button>').join('');
+     $('stor').textContent=c2?'المرفقات: '+c2+' ملف — '+(mb<1?'أقل من 1':mb.toFixed(mb<10?1:0))+' ميجا من حوالي 1000 ميجا موصى بها'+(mb>800?' ⚠ اقتربت من الحد':''):''}
+    $('tiles').innerHTML=KEYS.map(k=>'<button class="tile" data-k="'+k+'">'+ICONS[k]+'<span>'+SECS[k].name+'</span><small>'+(k==='agenda'?sessions().filter(x=>!x.done).length+' جلسة':data[k].length+' سجل')+'</small>'+(k==='agenda'&&n?'<i class="badge">'+n+'</i>':'')+'</button>').join('');
     document.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{cur=b.dataset.k;$('q').value='';render()});
   }else{
     $('home').style.display='none';$('sec').style.display='';$('fab').style.display='block';$('back').style.display='block';$('logo').style.display='none';$('title').textContent=SECS[cur].name;
-    const q=$('q').value.trim().toLowerCase();
-    let rows=[...data[cur]];
     if(cur==='agenda')renderAlerts($('alerts2'));else $('alerts2').innerHTML='';
-    rows.sort(cur==='agenda'?(a,b)=>(a.date||'').localeCompare(b.date||'')||(Number(a.order)||99)-(Number(b.order)||99):(a,b)=>(a.serial||0)-(b.serial||0));
+    const q=norm($('q').value);
+    let rows=listRows(cur);
+    if(q)rows=rows.filter(r=>norm(r.title+' '+r.sub+' '+Object.values(r.rec).filter(v=>typeof v==='string').join(' ')).includes(q));
+    rows.sort(cur==='agenda'?(a,b)=>(a.date||'').localeCompare(b.date||'')||a.order-b.order:(a,b)=>a.title.localeCompare(b.title,'ar'));
     let last=null;
-    if(q)rows=rows.filter(r=>JSON.stringify(Object.values(r)).toLowerCase().includes(q));
-    $('list').innerHTML=rows.length?rows.map(r=>{let h='';if(cur==='agenda'&&r.date!==last){last=r.date;h='<div class="dh">'+esc(dayLabel(r.date))+'</div>'}
-      return h+'<div class="item'+(r.done?' done':'')+'" data-id="'+esc(r.id)+'"><div class="n">'+(cur==='agenda'?(r.done?'✓':esc(r.order||'•')):esc(r.serial||''))+'</div><div><div class="t">'+esc(SECS[cur].title(r))+'</div><div class="s">'+esc(SECS[cur].sub(r)+((r.attachments||[]).length?'\n📎 '+r.attachments.length+' مرفق':''))+'</div></div></div>'}).join(''):'<div class="empty">لا توجد سجلات. اضغط + للإضافة</div>';
-    document.querySelectorAll('.item').forEach(e=>e.onclick=()=>openDetail(data[cur].find(x=>x.id===e.dataset.id)));
+    $('list').innerHTML=rows.length?rows.map((r,i)=>{let h='';if(cur==='agenda'&&r.date!==last){last=r.date;h='<div class="dh">'+esc(dayLabel(r.date))+'</div>'}
+      return h+'<div class="item'+(r.done?' done':'')+'" data-i="'+i+'"><div class="n">'+(r.done&&cur==='agenda'?'✓':esc(r.badge))+'</div><div><div class="t">'+esc(r.title)+'</div><div class="s">'+esc(r.sub)+'</div></div></div>'}).join(''):'<div class="empty">لا توجد سجلات. اضغط + للإضافة</div>';
+    document.querySelectorAll('#list .item').forEach(e=>e.onclick=()=>{const r=rows[+e.dataset.i];openDetail(r.sec,r.rec,null)});
   }
+}
+function renderSearch(gq){
+  const q=norm(gq);
+  const m=data.files.filter(f=>norm(f.name).includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+  let h=m.map(f=>'<div class="item" data-id="'+esc(f.id)+'"><div class="n">'+esc(SECS.files.badge(f))+'</div><div><div class="t">'+esc(f.name)+'</div><div class="s">'+esc(SECS.files.sub(f))+'</div></div></div>').join('');
+  if(!data.files.some(f=>norm(f.name)===q))h+='<button class="pk new" id="gnew" type="button">＋ إنشاء ملف جديد باسم: '+esc(gq)+'</button>';
+  $('gres').innerHTML=h;
+  document.querySelectorAll('#gres .item').forEach(e=>e.onclick=()=>openClient(e.dataset.id,null));
+  const nb=$('gnew');if(nb)nb.onclick=()=>{const f={id:newId(),name:gq.replace(/\s+/g,' '),updated:Date.now()};saveRec('files',f);$('gq').value='';render();openClient(f.id,null)};
 }
 $('back').onclick=()=>{cur=null;render()};
 $('q').oninput=render;
-$('fab').onclick=()=>openForm(null);
+$('gq').oninput=()=>{if(!cur)render()};
+$('fab').onclick=()=>openForm(cur,null,null,null);
 
-/* ---------- record details ---------- */
-function openDetail(rec){
-  if(!rec)return;
-  const S=SECS[cur],atts=rec.attachments||[];
-  let h='<h2>'+esc(S.title(rec))+'</h2><div class="dtl">';
-  if(cur!=='agenda'&&rec.serial)h+='<div class="dr"><span>المسلسل</span><b>'+esc(rec.serial)+'</b></div>';
-  for(const f of S.fields){
-    let v=rec[f.k];if(f.type==='case')v=caseName(v);
-    if(v)h+='<div class="dr"><span>'+esc(f.l)+'</span><b>'+esc(v)+'</b></div>';
-  }
-  h+='</div>';
-  if(S.att){
-    h+='<label>'+S.att+(atts.length?' ('+atts.length+')':'')+'</label><div id="dAtts">'+(atts.length?'':'<div class="msg" style="color:var(--mut)">لا توجد مرفقات</div>')+'</div>';
-  }
-  h+='<div class="row"><button class="btn" id="dBack">رجوع</button><button class="btn p" id="dEdit">تعديل</button></div>';
-  onCancel=null;afterCancel=null;
-  $('sheet').innerHTML=h;$('modal').classList.add('on');
-  $('dBack').onclick=closeForm;
-  $('dEdit').onclick=()=>openForm(rec);
-  const box=$('dAtts');
+/* ---------- shared bits ---------- */
+function renderAtts(box,atts){
   atts.forEach(a=>{
     const el=document.createElement('div');el.className='datt';box.appendChild(el);
     if(/^image\//.test(a.type||'')){
@@ -360,28 +412,103 @@ function openDetail(rec){
     }
   });
 }
+function miniRow(box,title,sub,fn){
+  const d=document.createElement('div');d.className='item mini';
+  d.innerHTML='<div><div class="t">'+esc(title)+'</div>'+(sub?'<div class="s">'+esc(sub)+'</div>':'')+'</div>';
+  d.onclick=fn;box.appendChild(d);
+}
+const none=t=>'<div class="msg" style="color:var(--mut)">'+t+'</div>';
+function showRec(sec,rec,back){sec==='files'?openClient(rec.id,back):openDetail(sec,rec,back)}
+
+/* ---------- client profile (file) ---------- */
+function openClient(id,back){
+  const f=data.files.find(x=>x.id===id);if(!f)return;
+  const pw=data.powers.filter(x=>x.clientId===id),cs=data.cases.filter(x=>x.clientId===id),atts=f.attachments||[];
+  const me=()=>openClient(id,back);
+  let h='<h2>'+esc(f.name)+'</h2>';
+  if(f.subject)h+='<div class="dtl"><div class="dr"><span>موضوع القضية / ملاحظات</span><b>'+esc(f.subject)+'</b></div></div>';
+  h+='<label>التوكيلات ('+pw.length+')</label><div id="cPw">'+(pw.length?'':none('لا يوجد توكيل'))+'</div>';
+  h+='<label>القضايا ('+cs.length+')</label><div id="cCs">'+(cs.length?'':none('لا توجد قضايا'))+'</div>';
+  if(atts.length)h+='<label>الملفات المرفقة ('+atts.length+')</label><div id="dAtts"></div>';
+  h+='<div class="row"><button class="btn" id="aPw" type="button">＋ توكيل</button><button class="btn" id="aCs" type="button">＋ قضية</button></div>';
+  h+='<div class="row"><button class="btn" id="dBack" type="button">رجوع</button><button class="btn p" id="dEdit" type="button">تعديل</button></div>';
+  onCancel=null;afterCancel=null;
+  $('sheet').innerHTML=h;$('modal').classList.add('on');
+  pw.forEach(p=>miniRow($('cPw'),SECS.powers.title(p).replace(/^.* — /,''),SECS.powers.sub(p)+((p.attachments||[]).length?' • 📎':''),()=>openDetail('powers',p,me)));
+  cs.forEach(c=>miniRow($('cCs'),[c.type&&'جدول '+c.type,c.year&&'سنة '+c.year].filter(Boolean).join(' • ')||'قضية',[c.opponent&&'ضد '+c.opponent,c.sessionDate&&'جلسة '+c.sessionDate].filter(Boolean).join(' • '),()=>openDetail('cases',c,me)));
+  if(atts.length)renderAtts($('dAtts'),atts);
+  $('aPw').onclick=()=>openForm('powers',null,{clientId:id},me);
+  $('aCs').onclick=()=>openForm('cases',null,{clientId:id},me);
+  $('dBack').onclick=()=>back?back():closeForm();
+  $('dEdit').onclick=()=>openForm('files',f,null,back);
+}
+
+/* ---------- record details ---------- */
+function openDetail(sec,rec,back){
+  if(!rec)return;
+  if(sec==='files')return openClient(rec.id,back);
+  const S=SECS[sec],atts=rec.attachments||[],me=()=>openDetail(sec,rec,back);
+  let h='<h2>'+esc(S.title(rec))+'</h2><div class="dtl">';
+  for(const f of S.fields){let v=rec[f.k];if(f.type==='client')v=cname(v)||rec.client||rec.plaintiff;if(v)h+='<div class="dr"><span>'+esc(f.l)+'</span><b>'+esc(v)+'</b></div>'}
+  h+='</div>';
+  if(rec.clientId)h+='<div class="row"><button class="btn" id="dCli" type="button">فتح ملف الموكل</button></div>';
+  if(sec==='cases'&&rec.clientId){const pw=data.powers.filter(x=>x.clientId===rec.clientId);h+='<label>توكيلات الموكل ('+pw.length+')</label><div id="dPw">'+(pw.length?'':none('لا يوجد توكيل لهذا الموكل'))+'</div>'}
+  if(S.att)h+='<label>'+S.att+(atts.length?' ('+atts.length+')':'')+'</label><div id="dAtts">'+(atts.length?'':none('لا توجد مرفقات'))+'</div>';
+  h+='<div class="row"><button class="btn" id="dBack" type="button">رجوع</button><button class="btn p" id="dEdit" type="button">تعديل</button></div>';
+  onCancel=null;afterCancel=null;
+  $('sheet').innerHTML=h;$('modal').classList.add('on');
+  if($('dCli'))$('dCli').onclick=()=>openClient(rec.clientId,me);
+  if($('dPw'))data.powers.filter(x=>x.clientId===rec.clientId).forEach(p=>miniRow($('dPw'),'توكيل'+(p.no?' رقم '+p.no:''),SECS.powers.sub(p),()=>openDetail('powers',p,me)));
+  if(atts.length)renderAtts($('dAtts'),atts);
+  $('dBack').onclick=()=>back?back():closeForm();
+  $('dEdit').onclick=()=>openForm(sec,rec,null,back);
+}
 
 /* ---------- record form ---------- */
-function openForm(rec){
-  const S=SECS[cur],isNew=!rec;rec=rec||{};
-  const recId=rec.id||('i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5));
+function openForm(sec,rec,preset,back){
+  const S=SECS[sec],isNew=!rec;rec=rec||{...(preset||{})};
+  const recId=rec.id||newId();
+  let selId=rec.clientId||'';
   const atts=[...(rec.attachments||[])],added=[],removed=[];
   let h='<h2>'+(isNew?'إضافة — ':'تعديل — ')+S.name+'</h2>';
-  if(cur!=='agenda'){const sn=isNew?(Math.max(0,...data[cur].map(x=>x.serial||0))+1):rec.serial;h+='<label>المسلسل</label><input id="f_serial" type="number" value="'+esc(sn)+'">'}
   for(const f of S.fields){
     h+='<label>'+f.l+(f.req?' *':'')+'</label>';
-    if(f.type==='order'){const n=isNew?Math.min(10,data.agenda.filter(x=>x.date===todayStr()).length+1):Number(rec.order)||0;h+='<select id="f_order">'+Array.from({length:10},(_,i)=>'<option value="'+(i+1)+'"'+(n===i+1?' selected':'')+'>'+(i+1)+'</option>').join('')+'</select>'}
-    else if(f.type==='case')h+='<select id="f_'+f.k+'"><option value="">— بدون —</option>'+data.cases.slice().sort((a,b)=>(a.serial||0)-(b.serial||0)).map(c=>'<option value="'+esc(c.id)+'"'+(rec[f.k]===c.id?' selected':'')+'>'+esc(SECS.cases.title(c)+(c.no?' ('+c.no+')':''))+'</option>').join('')+'</select>';
+    if(f.type==='client')h+='<div id="cchip"></div><input id="f_clientq" placeholder="اكتب جزءًا من الاسم الرباعي…" autocomplete="off"><div id="cres"></div>';
+    else if(f.type==='select')h+='<select id="f_'+f.k+'"><option value="">— اختر —</option>'+f.opts.map(o=>'<option'+(rec[f.k]===o?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select>';
+    else if(f.type==='order'){const n=isNew?Math.min(10,data.agenda.filter(x=>x.date===todayStr()).length+1):Number(rec.order)||0;h+='<select id="f_order">'+Array.from({length:10},(_,i)=>'<option value="'+(i+1)+'"'+(n===i+1?' selected':'')+'>'+(i+1)+'</option>').join('')+'</select>'}
     else if(f.area)h+='<textarea id="f_'+f.k+'">'+esc(rec[f.k]||'')+'</textarea>';
     else h+='<input id="f_'+f.k+'" type="'+(f.type||'text')+'" value="'+esc(rec[f.k]||(f.k==='date'&&isNew?todayStr():''))+'">';
   }
-  if(cur==='agenda')h+='<label style="display:flex;gap:8px;align-items:center"><input id="f_done" type="checkbox" style="width:auto"'+(rec.done?' checked':'')+'> تمت الجلسة</label>';
+  if(sec==='agenda')h+='<label style="display:flex;gap:8px;align-items:center"><input id="f_done" type="checkbox" style="width:auto"'+(rec.done?' checked':'')+'> تمت الجلسة</label>';
   if(S.att)h+='<label>'+S.att+'</label><div id="attbox"></div><input id="attin" type="file" multiple '+(S.img?'accept="image/*"':'')+' style="display:none"><button class="btn" id="attadd" type="button" style="width:100%;margin-top:8px">＋ '+S.att+'</button><div class="msg" id="attmsg"></div>';
-  h+='<div class="row"><button class="btn p" id="ok">حفظ</button><button class="btn" id="no">إلغاء</button>'+(isNew?'':'<button class="btn d" id="del">حذف</button>')+'</div>';
+  h+='<div class="msg" id="fmsg" style="color:var(--red)"></div>';
+  h+='<div class="row"><button class="btn p" id="ok" type="button">حفظ</button><button class="btn" id="no" type="button">إلغاء</button>'+(isNew?'':'<button class="btn d" id="del" type="button">حذف</button>')+'</div>';
   $('sheet').innerHTML=h;$('modal').classList.add('on');
+  const fmsg=t=>{$('fmsg').textContent=t};
   onCancel=()=>added.forEach(a=>ghDelete(a.path));
-  afterCancel=isNew?null:()=>{const r=data[cur].find(x=>x.id===recId);if(r)openDetail(r)};
+  afterCancel=isNew?(back||null):()=>{const r=data[sec].find(x=>x.id===recId);if(r)showRec(sec,r,back)};
   $('no').onclick=cancelForm;
+
+  /* client picker */
+  if($('f_clientq')){
+    const chip=$('cchip'),inp=$('f_clientq'),res=$('cres');
+    const draw=()=>{
+      const f=data.files.find(x=>x.id===selId);
+      if(f){chip.innerHTML='<div class="chip">✓ '+esc(f.name)+'<button type="button" id="cchg">تغيير</button></div>';inp.style.display='none';res.innerHTML='';$('cchg').onclick=()=>{selId='';inp.value='';draw();inp.focus()};return}
+      chip.innerHTML='';inp.style.display='';
+      const q=norm(inp.value);let r='';
+      if(q){
+        r=data.files.filter(x=>norm(x.name).includes(q)).slice(0,8).map(x=>'<button type="button" class="pk" data-id="'+esc(x.id)+'">'+esc(x.name)+'</button>').join('');
+        if(!data.files.some(x=>norm(x.name)===q))r+='<button type="button" class="pk new" id="pknew">＋ إنشاء ملف جديد باسم: '+esc(inp.value.trim())+'</button>';
+      }
+      res.innerHTML=r;
+      res.querySelectorAll('.pk[data-id]').forEach(b=>b.onclick=()=>{selId=b.dataset.id;draw()});
+      const nb=$('pknew');if(nb)nb.onclick=()=>{const nf={id:newId(),name:inp.value.trim().replace(/\s+/g,' '),updated:Date.now()};saveRec('files',nf);selId=nf.id;draw()};
+    };
+    inp.oninput=draw;draw();
+  }
+
+  /* attachments */
   if(S.att){
     const drawAtts=()=>{const b=$('attbox');
       b.innerHTML=atts.map((a,i)=>'<div class="att"><span class="an">'+esc(a.name)+'</span><button class="btn" data-v="'+i+'" type="button">عرض</button><button class="btn d" data-x="'+i+'" type="button">✕</button></div>').join('');
@@ -400,20 +527,33 @@ function openForm(rec){
       $('attmsg').textContent='';$('attin').value='';
     };
   }
-  if(!isNew)$('del').onclick=()=>{if($('del').dataset.s){removeRec(cur,rec.id);closeForm()}else{$('del').dataset.s=1;$('del').textContent='تأكيد الحذف؟'}};
+
+  if(!isNew)$('del').onclick=()=>{
+    if(sec==='files'){const np=cnt('powers',rec.id),nc=cnt('cases',rec.id);if(np||nc){fmsg('لا يمكن حذف الملف لأنه مرتبط بـ '+np+' توكيل و '+nc+' قضية. احذفها أولًا.');return}}
+    if($('del').dataset.s){removeRec(sec,rec.id);closeForm();if(back)back()}
+    else{$('del').dataset.s=1;$('del').textContent='تأكيد الحذف؟'}
+  };
   $('ok').onclick=()=>{
     const o={...rec};
-    for(const f of S.fields){o[f.k]=$('f_'+f.k).value.trim();if(f.req&&!o[f.k]){$('f_'+f.k).focus();return}}
-    if(cur!=='agenda')o.serial=Number($('f_serial').value)||0;else o.done=$('f_done').checked;
-    o.id=recId;if(S.att)o.attachments=atts;
-    o.updated=Date.now();
-    closeForm();saveRec(cur,o);removed.forEach(p=>ghDelete(p));
-    if(!isNew)openDetail(o);
+    for(const f of S.fields){
+      if(f.type==='client'){if(!selId){fmsg('اختر اسم الموكل من القائمة أو أنشئ له ملفًا');$('f_clientq').focus();return}o.clientId=selId;continue}
+      const el=$('f_'+f.k);o[f.k]=el.value.trim();if(f.req&&!o[f.k]){el.focus();fmsg('املأ الخانات المطلوبة *');return}
+    }
+    if(sec==='files'){
+      o.name=o.name.replace(/\s+/g,' ');
+      if(data.files.some(x=>x.id!==recId&&norm(x.name)===norm(o.name))){fmsg('هذا الاسم موجود بالفعل في الملفات');return}
+    }
+    if(sec==='agenda')o.done=$('f_done').checked;
+    o.id=recId;if(S.att)o.attachments=atts;o.updated=Date.now();
+    closeForm();saveRec(sec,o);removed.forEach(p=>ghDelete(p));
+    if(!isNew)showRec(sec,o,back);else if(back)back();
   };
 }
 function closeForm(){onCancel=null;afterCancel=null;$('modal').classList.remove('on');$('sheet').innerHTML=''}
 function cancelForm(){const f=afterCancel;if(onCancel)onCancel();closeForm();if(f)f()}
 $('modal').onclick=e=>{if(e.target===$('modal'))cancelForm()};
+
+
 
 /* ---------- settings ---------- */
 $('gear').onclick=()=>{
@@ -442,11 +582,13 @@ $('gear').onclick=()=>{
   };
 };
 
+
 /* ---------- 3D tilt ---------- */
 $('tiles').addEventListener('pointermove',e=>{const t=e.target.closest('.tile');if(!t)return;const r=t.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;t.style.setProperty('--rx',(-y*14)+'deg');t.style.setProperty('--ry',(x*14)+'deg')});
 $('tiles').addEventListener('pointerout',e=>{const t=e.target.closest('.tile');if(t){t.style.setProperty('--rx','0deg');t.style.setProperty('--ry','0deg')}});
 /* ---------- start ---------- */
-const wasDirty=cacheLoad();
+cacheLoad();
+if(migrate())cacheSave(true);
 render();
 if(configured())sync();
 addEventListener('online',()=>sync());
