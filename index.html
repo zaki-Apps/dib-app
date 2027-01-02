@@ -130,7 +130,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-of
 <div class="wrap">
   <div id="warn"></div>
   <div id="home">
-    <div class="gsearch"><input id="gq" type="search" placeholder="🔍 ابحث بالاسم الرباعي…" autocomplete="off"></div>
+    <div class="gsearch"><input id="gq" type="search" placeholder="🔍 ابحث بالاسم الرباعي أو رقم الملف…" autocomplete="off"></div>
     <div id="gres" style="display:none"></div>
     <div id="homebody">
       <div class="alerts" id="alerts"></div>
@@ -169,14 +169,15 @@ const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i)
 const newId=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const configured=()=>cfg.owner&&cfg.repo&&cfg.token;
 const cname=id=>{const f=data.files.find(x=>x.id===id);return f?f.name:''};
+const nextSerial=()=>Math.max(0,...data.files.map(x=>Number(x.serial)||0))+1;
 const cnt=(sec,id)=>data[sec].filter(x=>x.clientId===id).length;
 const attLine=r=>(r.attachments||[]).length?'\n📎 '+r.attachments.length+' مرفق':'';
 
 const SECS={
 files:{name:'الملفات',att:'ادراج الملف',
-  fields:[{k:'name',l:'الاسم الرباعي',req:1},{k:'subject',l:'موضوع القضية / ملاحظات',area:1}],
-  title:r=>r.name||'',badge:r=>(r.name||'?').trim().charAt(0),
-  sub:r=>[cnt('powers',r.id)&&cnt('powers',r.id)+' توكيل',cnt('cases',r.id)&&cnt('cases',r.id)+' قضية'].filter(Boolean).join(' • ')+(r.subject?'\n'+r.subject:'')},
+  fields:[{k:'serial',l:'رقم الملف (المسلسل)',type:'number',req:1},{k:'name',l:'الاسم الرباعي',req:1},{k:'subject',l:'موضوع القضية / ملاحظات',area:1}],
+  title:r=>r.name||'',badge:r=>r.serial||(r.name||'?').trim().charAt(0),
+  sub:r=>[r.serial&&'ملف رقم '+r.serial,cnt('powers',r.id)&&cnt('powers',r.id)+' توكيل',cnt('cases',r.id)&&cnt('cases',r.id)+' قضية'].filter(Boolean).join(' • ')+(r.subject?'\n'+r.subject:'')},
 powers:{name:'التوكيلات',att:'صورة التوكيل',img:1,
   fields:[{k:'clientId',l:'اسم الموكل',type:'client',req:1},{k:'no',l:'رقم التوكيل'},{k:'year',l:'سنة التوثيق',type:'number'},{k:'office',l:'جهة التوثيق'},{k:'fee',l:'حرف'}],
   title:r=>(cname(r.clientId)||r.client||'—')+(r.no?' — توكيل رقم '+r.no:''),badge:r=>'📜',
@@ -202,7 +203,8 @@ function migrate(){
   let ch=false;const now=Date.now();
   for(const f of data.files)if(!f.name&&f.client){f.name=f.client;f.updated=now;ch=true}
   const by=new Map(data.files.map(f=>[norm(f.name),f]));
-  const ensure=nm=>{nm=String(nm||'').trim().replace(/\s+/g,' ');if(!nm)return '';const k=norm(nm);let f=by.get(k);if(!f){f={id:'m'+hash(k),name:nm,updated:now};data.files.push(f);by.set(k,f);ch=true}return f.id};
+  const ensure=nm=>{nm=String(nm||'').trim().replace(/\s+/g,' ');if(!nm)return '';const k=norm(nm);let f=by.get(k);if(!f){f={id:'m'+hash(k),serial:Math.max(0,...data.files.map(x=>Number(x.serial)||0))+1,name:nm,updated:now};data.files.push(f);by.set(k,f);ch=true}return f.id};
+  {const miss=data.files.filter(f=>!Number(f.serial)).sort((a,b)=>norm(a.name).localeCompare(norm(b.name),'ar')||String(a.id).localeCompare(String(b.id)));let n=Math.max(0,...data.files.map(f=>Number(f.serial)||0));for(const f of miss){f.serial=++n;f.updated=now;ch=true}}
   for(const p of data.powers)if(!p.clientId&&p.client){p.clientId=ensure(p.client);p.updated=now;ch=true}
   for(const c of data.cases)if(!c.clientId&&c.plaintiff){
     c.clientId=ensure(c.plaintiff);if(!c.opponent&&c.accused)c.opponent=c.accused;
@@ -377,8 +379,8 @@ function render(){
     if(cur==='agenda')renderAlerts($('alerts2'));else $('alerts2').innerHTML='';
     const q=norm($('q').value);
     let rows=listRows(cur);
-    if(q)rows=rows.filter(r=>norm(r.title+' '+r.sub+' '+Object.values(r.rec).filter(v=>typeof v==='string').join(' ')).includes(q));
-    rows.sort(cur==='agenda'?(a,b)=>(a.date||'').localeCompare(b.date||'')||a.order-b.order:(a,b)=>a.title.localeCompare(b.title,'ar'));
+    if(q)rows=rows.filter(r=>norm(r.title+' '+r.sub+' '+Object.values(r.rec).filter(v=>typeof v==='string'||typeof v==='number').join(' ')).includes(q));
+    rows.sort(cur==='agenda'?(a,b)=>(a.date||'').localeCompare(b.date||'')||a.order-b.order:cur==='files'?(a,b)=>(Number(a.rec.serial)||1e9)-(Number(b.rec.serial)||1e9)||a.title.localeCompare(b.title,'ar'):(a,b)=>a.title.localeCompare(b.title,'ar'));
     let last=null;
     $('list').innerHTML=rows.length?rows.map((r,i)=>{let h='';if(cur==='agenda'&&r.date!==last){last=r.date;h='<div class="dh">'+esc(dayLabel(r.date))+'</div>'}
       return h+'<div class="item'+(r.done?' done':'')+'" data-i="'+i+'"><div class="n">'+(r.done&&cur==='agenda'?'✓':esc(r.badge))+'</div><div><div class="t">'+esc(r.title)+'</div><div class="s">'+esc(r.sub)+'</div></div></div>'}).join(''):'<div class="empty">لا توجد سجلات. اضغط + للإضافة</div>';
@@ -387,12 +389,12 @@ function render(){
 }
 function renderSearch(gq){
   const q=norm(gq);
-  const m=data.files.filter(f=>norm(f.name).includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+  const m=data.files.filter(f=>norm(f.name).includes(q)||String(f.serial||'')===q).sort((a,b)=>(Number(a.serial)||1e9)-(Number(b.serial)||1e9)||a.name.localeCompare(b.name,'ar'));
   let h=m.map(f=>'<div class="item" data-id="'+esc(f.id)+'"><div class="n">'+esc(SECS.files.badge(f))+'</div><div><div class="t">'+esc(f.name)+'</div><div class="s">'+esc(SECS.files.sub(f))+'</div></div></div>').join('');
-  if(!data.files.some(f=>norm(f.name)===q))h+='<button class="pk new" id="gnew" type="button">＋ إنشاء ملف جديد باسم: '+esc(gq)+'</button>';
+  if(!/^\d+$/.test(q)&&!data.files.some(f=>norm(f.name)===q))h+='<button class="pk new" id="gnew" type="button">＋ إنشاء ملف جديد باسم: '+esc(gq)+'</button>';
   $('gres').innerHTML=h;
   document.querySelectorAll('#gres .item').forEach(e=>e.onclick=()=>openClient(e.dataset.id,null));
-  const nb=$('gnew');if(nb)nb.onclick=()=>{const f={id:newId(),name:gq.replace(/\s+/g,' '),updated:Date.now()};saveRec('files',f);$('gq').value='';render();openClient(f.id,null)};
+  const nb=$('gnew');if(nb)nb.onclick=()=>{const f={id:newId(),serial:nextSerial(),name:gq.replace(/\s+/g,' '),updated:Date.now()};saveRec('files',f);$('gq').value='';render();openClient(f.id,null)};
 }
 $('back').onclick=()=>{cur=null;render()};
 $('q').oninput=render;
@@ -425,7 +427,7 @@ function openClient(id,back){
   const f=data.files.find(x=>x.id===id);if(!f)return;
   const pw=data.powers.filter(x=>x.clientId===id),cs=data.cases.filter(x=>x.clientId===id),atts=f.attachments||[];
   const me=()=>openClient(id,back);
-  let h='<h2>'+esc(f.name)+'</h2>';
+  let h='<h2>'+esc(f.name)+'</h2><div class="dtl">'+(f.serial?'<div class="dr"><span>رقم الملف</span><b>'+esc(f.serial)+'</b></div>':'')+'</div>';
   if(f.subject)h+='<div class="dtl"><div class="dr"><span>موضوع القضية / ملاحظات</span><b>'+esc(f.subject)+'</b></div></div>';
   h+='<label>التوكيلات ('+pw.length+')</label><div id="cPw">'+(pw.length?'':none('لا يوجد توكيل'))+'</div>';
   h+='<label>القضايا ('+cs.length+')</label><div id="cCs">'+(cs.length?'':none('لا توجد قضايا'))+'</div>';
@@ -477,7 +479,7 @@ function openForm(sec,rec,preset,back){
     else if(f.type==='select')h+='<select id="f_'+f.k+'"><option value="">— اختر —</option>'+f.opts.map(o=>'<option'+(rec[f.k]===o?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select>';
     else if(f.type==='order'){const n=isNew?Math.min(10,data.agenda.filter(x=>x.date===todayStr()).length+1):Number(rec.order)||0;h+='<select id="f_order">'+Array.from({length:10},(_,i)=>'<option value="'+(i+1)+'"'+(n===i+1?' selected':'')+'>'+(i+1)+'</option>').join('')+'</select>'}
     else if(f.area)h+='<textarea id="f_'+f.k+'">'+esc(rec[f.k]||'')+'</textarea>';
-    else h+='<input id="f_'+f.k+'" type="'+(f.type||'text')+'" value="'+esc(rec[f.k]||(f.k==='date'&&isNew?todayStr():''))+'">';
+    else h+='<input id="f_'+f.k+'" type="'+(f.type||'text')+'" value="'+esc(rec[f.k]||(f.k==='date'&&isNew?todayStr():(f.k==='serial'&&isNew?nextSerial():'')))+'">';
   }
   if(sec==='agenda')h+='<label style="display:flex;gap:8px;align-items:center"><input id="f_done" type="checkbox" style="width:auto"'+(rec.done?' checked':'')+'> تمت الجلسة</label>';
   if(S.att)h+='<label>'+S.att+'</label><div id="attbox"></div><input id="attin" type="file" multiple '+(S.img?'accept="image/*"':'')+' style="display:none"><button class="btn" id="attadd" type="button" style="width:100%;margin-top:8px">＋ '+S.att+'</button><div class="msg" id="attmsg"></div>';
@@ -494,16 +496,16 @@ function openForm(sec,rec,preset,back){
     const chip=$('cchip'),inp=$('f_clientq'),res=$('cres');
     const draw=()=>{
       const f=data.files.find(x=>x.id===selId);
-      if(f){chip.innerHTML='<div class="chip">✓ '+esc(f.name)+'<button type="button" id="cchg">تغيير</button></div>';inp.style.display='none';res.innerHTML='';$('cchg').onclick=()=>{selId='';inp.value='';draw();inp.focus()};return}
+      if(f){chip.innerHTML='<div class="chip">✓ '+(f.serial?esc(f.serial)+' — ':'')+esc(f.name)+'<button type="button" id="cchg">تغيير</button></div>';inp.style.display='none';res.innerHTML='';$('cchg').onclick=()=>{selId='';inp.value='';draw();inp.focus()};return}
       chip.innerHTML='';inp.style.display='';
       const q=norm(inp.value);let r='';
       if(q){
-        r=data.files.filter(x=>norm(x.name).includes(q)).slice(0,8).map(x=>'<button type="button" class="pk" data-id="'+esc(x.id)+'">'+esc(x.name)+'</button>').join('');
-        if(!data.files.some(x=>norm(x.name)===q))r+='<button type="button" class="pk new" id="pknew">＋ إنشاء ملف جديد باسم: '+esc(inp.value.trim())+'</button>';
+        r=data.files.filter(x=>norm(x.name).includes(q)||String(x.serial||'')===q).slice(0,8).map(x=>'<button type="button" class="pk" data-id="'+esc(x.id)+'">'+(x.serial?esc(x.serial)+' — ':'')+esc(x.name)+'</button>').join('');
+        if(!/^\d+$/.test(q)&&!data.files.some(x=>norm(x.name)===q))r+='<button type="button" class="pk new" id="pknew">＋ إنشاء ملف جديد باسم: '+esc(inp.value.trim())+'</button>';
       }
       res.innerHTML=r;
       res.querySelectorAll('.pk[data-id]').forEach(b=>b.onclick=()=>{selId=b.dataset.id;draw()});
-      const nb=$('pknew');if(nb)nb.onclick=()=>{const nf={id:newId(),name:inp.value.trim().replace(/\s+/g,' '),updated:Date.now()};saveRec('files',nf);selId=nf.id;draw()};
+      const nb=$('pknew');if(nb)nb.onclick=()=>{const nf={id:newId(),serial:nextSerial(),name:inp.value.trim().replace(/\s+/g,' '),updated:Date.now()};saveRec('files',nf);selId=nf.id;draw()};
     };
     inp.oninput=draw;draw();
   }
@@ -540,7 +542,8 @@ function openForm(sec,rec,preset,back){
       const el=$('f_'+f.k);o[f.k]=el.value.trim();if(f.req&&!o[f.k]){el.focus();fmsg('املأ الخانات المطلوبة *');return}
     }
     if(sec==='files'){
-      o.name=o.name.replace(/\s+/g,' ');
+      o.name=o.name.replace(/\s+/g,' ');o.serial=Number(o.serial)||0;
+      if(data.files.some(x=>x.id!==recId&&Number(x.serial)===o.serial)){fmsg('رقم الملف '+o.serial+' مستخدم بالفعل');return}
       if(data.files.some(x=>x.id!==recId&&norm(x.name)===norm(o.name))){fmsg('هذا الاسم موجود بالفعل في الملفات');return}
     }
     if(sec==='agenda')o.done=$('f_done').checked;
